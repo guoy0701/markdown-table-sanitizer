@@ -1,0 +1,2085 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="离线清洗 Markdown、TSV、Excel、CSV 与 JSON 表格，支持列宽对齐、空行清理、去重和格式互转。">
+  <title>Markdown 与 Excel 混乱表格清洗对齐器</title>
+  <script>
+    try {
+      const savedTheme = localStorage.getItem("markdown-table-sanitizer-theme");
+      if (savedTheme === "dark" || (!savedTheme && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        document.documentElement.dataset.theme = "dark";
+      }
+    } catch (_) {}
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --surface-hover: #f1f5f9;
+      --editor: #fbfcfe;
+      --text: #172033;
+      --text-secondary: #536077;
+      --muted: #7a869b;
+      --border: #dce2eb;
+      --border-strong: #c8d1df;
+      --accent: #315fdb;
+      --accent-hover: #264db8;
+      --accent-soft: #edf2ff;
+      --accent-border: #cdd9fb;
+      --success: #13795b;
+      --success-soft: #ecf8f3;
+      --success-border: #bfe7d7;
+      --danger: #b42335;
+      --danger-soft: #fff1f2;
+      --danger-border: #f4c6cc;
+      --warning: #925d0b;
+      --shadow: 0 1px 2px rgba(20, 32, 55, 0.04), 0 8px 24px rgba(20, 32, 55, 0.04);
+      --focus: rgba(49, 95, 219, 0.2);
+      --scrollbar: #c3ccd9;
+      --mono: "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #10141b;
+      --surface: #171c25;
+      --surface-subtle: #1c222d;
+      --surface-hover: #242c39;
+      --editor: #12171f;
+      --text: #e8edf5;
+      --text-secondary: #b3bdce;
+      --muted: #8793a8;
+      --border: #2b3443;
+      --border-strong: #3a4658;
+      --accent: #82a5ff;
+      --accent-hover: #9ab6ff;
+      --accent-soft: #202c46;
+      --accent-border: #34486f;
+      --success: #6bd5ae;
+      --success-soft: #172d28;
+      --success-border: #285447;
+      --danger: #ff9aa7;
+      --danger-soft: #351e25;
+      --danger-border: #65313c;
+      --warning: #e7bd6f;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 8px 24px rgba(0, 0, 0, 0.12);
+      --focus: rgba(130, 165, 255, 0.22);
+      --scrollbar: #465166;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      transition: background-color 160ms ease, color 160ms ease;
+    }
+
+    button,
+    select,
+    textarea,
+    input {
+      font: inherit;
+    }
+
+    button,
+    select,
+    input[type="checkbox"] {
+      cursor: pointer;
+    }
+
+    button:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    a:focus-visible,
+    input:focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    button {
+      border: 0;
+    }
+
+    .app {
+      width: min(1540px, calc(100% - 40px));
+      margin: 0 auto;
+      padding: 28px 0 22px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      display: grid;
+      flex: 0 0 44px;
+      width: 44px;
+      height: 44px;
+      place-items: center;
+      border: 1px solid var(--accent-border);
+      border-radius: 12px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .brand-mark svg {
+      width: 25px;
+      height: 25px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: clamp(18px, 2vw, 23px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.3;
+    }
+
+    .brand p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.035em;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .offline-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 10px;
+      border: 1px solid var(--success-border);
+      border-radius: 999px;
+      background: var(--success-soft);
+      color: var(--success);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .offline-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .icon-button,
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 38px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-weight: 600;
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 120ms ease;
+    }
+
+    .icon-button:hover,
+    .button:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .button:active:not(:disabled),
+    .icon-button:active {
+      transform: translateY(1px);
+    }
+
+    .icon-button {
+      padding: 8px 11px;
+      font-size: 12px;
+    }
+
+    .icon-button svg,
+    .button svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+
+    html[data-theme="dark"] .icon-sun,
+    html:not([data-theme="dark"]) .icon-moon {
+      display: none;
+    }
+
+    .control-panel {
+      margin-bottom: 16px;
+      padding: 18px;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .control-layout {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .control-left {
+      display: flex;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+
+    .field label {
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .select-wrap {
+      position: relative;
+    }
+
+    .select-wrap::after {
+      position: absolute;
+      top: 50%;
+      right: 12px;
+      width: 7px;
+      height: 7px;
+      border-right: 1.5px solid var(--muted);
+      border-bottom: 1.5px solid var(--muted);
+      content: "";
+      pointer-events: none;
+      transform: translateY(-70%) rotate(45deg);
+    }
+
+    select {
+      min-width: 170px;
+      height: 38px;
+      padding: 0 34px 0 11px;
+      appearance: none;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-subtle);
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    select:hover {
+      border-color: var(--border-strong);
+    }
+
+    .options {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      min-height: 38px;
+      padding: 0 2px;
+    }
+
+    .check-option {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--text-secondary);
+      font-size: 12px;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .check-option input {
+      width: 15px;
+      height: 15px;
+      margin: 0;
+      accent-color: var(--accent);
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .button {
+      padding: 8px 13px;
+      font-size: 13px;
+    }
+
+    .button-primary {
+      min-width: 126px;
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    html[data-theme="dark"] .button-primary {
+      color: #101827;
+    }
+
+    .button-primary:hover:not(:disabled) {
+      border-color: var(--accent-hover);
+      background: var(--accent-hover);
+      color: #ffffff;
+    }
+
+    html[data-theme="dark"] .button-primary:hover:not(:disabled) {
+      color: #101827;
+    }
+
+    .button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    .notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      margin-top: 14px;
+      padding: 10px 12px;
+      border: 1px solid;
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .notice::before {
+      display: grid;
+      flex: 0 0 17px;
+      width: 17px;
+      height: 17px;
+      margin-top: 1px;
+      place-items: center;
+      border: 1px solid currentColor;
+      border-radius: 50%;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .notice.success {
+      border-color: var(--success-border);
+      background: var(--success-soft);
+      color: var(--success);
+    }
+
+    .notice.success::before {
+      content: "✓";
+      border: 0;
+      font-size: 14px;
+    }
+
+    .notice.error {
+      border-color: var(--danger-border);
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .notice.error::before {
+      content: "!";
+    }
+
+    .notice.info {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .notice.info::before {
+      content: "i";
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    .panel {
+      min-width: 0;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 54px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .panel-title h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .panel-index {
+      display: grid;
+      width: 23px;
+      height: 23px;
+      place-items: center;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .work-state {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 11px;
+      white-space: nowrap;
+    }
+
+    .work-state::before {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      content: "";
+    }
+
+    .work-state.success {
+      color: var(--success);
+    }
+
+    .work-state.error {
+      color: var(--danger);
+    }
+
+    .panel-tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tool-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      min-height: 30px;
+      padding: 5px 8px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .tool-button svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    .tool-button:hover:not(:disabled) {
+      border-color: var(--border);
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .tool-button:disabled {
+      cursor: not-allowed;
+      opacity: 0.4;
+    }
+
+    .editor {
+      display: block;
+      width: 100%;
+      height: 430px;
+      min-height: 260px;
+      margin: 0;
+      padding: 16px;
+      resize: vertical;
+      border: 0;
+      border-radius: 0;
+      outline: 0;
+      background: var(--editor);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13px;
+      font-variant-ligatures: none;
+      line-height: 1.72;
+      tab-size: 4;
+    }
+
+    .editor::placeholder {
+      color: var(--muted);
+      opacity: 0.75;
+    }
+
+    .editor:focus {
+      box-shadow: inset 0 0 0 2px var(--focus);
+    }
+
+    .editor[readonly] {
+      cursor: text;
+    }
+
+    .panel-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 36px;
+      padding: 8px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+
+    .keyboard-hint {
+      white-space: nowrap;
+    }
+
+    kbd {
+      padding: 1px 4px;
+      border: 1px solid var(--border);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-family: var(--mono);
+      font-size: 9px;
+    }
+
+    .stats-panel {
+      margin-top: 16px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .stats-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .stats-heading h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .stats-heading p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+      gap: 10px;
+    }
+
+    .stat {
+      display: grid;
+      gap: 3px;
+      min-width: 0;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-subtle);
+    }
+
+    .stat-label {
+      overflow: hidden;
+      color: var(--muted);
+      font-size: 11px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .stat-value {
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.2;
+      overflow-wrap: anywhere;
+    }
+
+    .stat-value.accent {
+      color: var(--accent);
+    }
+
+    .stat-value.warn {
+      color: var(--warning);
+    }
+
+    .preview-panel {
+      margin-top: 16px;
+    }
+
+    .preview-header {
+      align-items: flex-start;
+      padding-top: 13px;
+      padding-bottom: 13px;
+    }
+
+    .preview-heading h2 {
+      margin: 0 0 3px;
+      font-size: 13px;
+    }
+
+    .preview-heading p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .preview-badge {
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      white-space: nowrap;
+    }
+
+    .preview-scroll {
+      max-height: 390px;
+      overflow: auto;
+      background: var(--surface);
+    }
+
+    .preview-empty {
+      display: grid;
+      min-height: 150px;
+      place-items: center;
+      padding: 32px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 12px;
+    }
+
+    .preview-empty-inner {
+      display: grid;
+      justify-items: center;
+      gap: 10px;
+    }
+
+    .preview-empty svg {
+      width: 30px;
+      height: 30px;
+      opacity: 0.65;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-family: var(--mono);
+      font-size: 12px;
+      text-align: left;
+    }
+
+    th,
+    td {
+      min-width: 110px;
+      max-width: 360px;
+      padding: 10px 13px;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    th:last-child,
+    td:last-child {
+      border-right: 0;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    thead th {
+      position: sticky;
+      z-index: 1;
+      top: 0;
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+      font-weight: 700;
+    }
+
+    tbody tr:nth-child(even) td {
+      background: var(--surface-subtle);
+    }
+
+    tbody tr:hover td {
+      background: var(--accent-soft);
+    }
+
+    .row-number {
+      min-width: 48px;
+      width: 48px;
+      max-width: 48px;
+      color: var(--muted);
+      text-align: right;
+      user-select: none;
+    }
+
+    td.empty-cell::after {
+      color: var(--muted);
+      content: "—";
+      opacity: 0.55;
+    }
+
+    .page-footer {
+      padding: 24px 0 2px;
+      color: var(--muted);
+      font-size: 11px;
+      text-align: center;
+    }
+
+    .page-footer a {
+      color: var(--text-secondary);
+      text-decoration: none;
+    }
+
+    .page-footer a:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+
+    .toast {
+      position: fixed;
+      z-index: 20;
+      right: 24px;
+      bottom: 24px;
+      max-width: min(380px, calc(100vw - 40px));
+      padding: 11px 15px;
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      background: var(--surface);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.16);
+      color: var(--text);
+      font-size: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px);
+      transition: opacity 150ms ease, transform 150ms ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    ::selection {
+      background: var(--accent-border);
+      color: var(--text);
+    }
+
+    * {
+      scrollbar-color: var(--scrollbar) transparent;
+      scrollbar-width: thin;
+    }
+
+    @media (max-width: 1180px) {
+      .control-layout {
+        align-items: stretch;
+        flex-direction: column;
+      }
+
+      .actions {
+        justify-content: flex-start;
+      }
+    }
+
+    @media (max-width: 900px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+
+      .editor {
+        height: 350px;
+      }
+
+      .offline-badge {
+        display: none;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .app {
+        width: min(100% - 24px, 1540px);
+        padding-top: 18px;
+      }
+
+      .topbar {
+        align-items: flex-start;
+      }
+
+      .brand-mark {
+        display: none;
+      }
+
+      .brand h1 {
+        font-size: 17px;
+      }
+
+      .brand p {
+        font-size: 9px;
+      }
+
+      .theme-label {
+        display: none;
+      }
+
+      .control-panel {
+        padding: 14px;
+      }
+
+      .control-left {
+        align-items: stretch;
+      }
+
+      .field {
+        width: 100%;
+      }
+
+      select {
+        width: 100%;
+      }
+
+      .options {
+        gap: 10px 14px;
+        padding: 4px 0;
+      }
+
+      .actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .button-primary {
+        grid-column: 1 / -1;
+      }
+
+      .panel-header {
+        padding-right: 10px;
+        padding-left: 10px;
+      }
+
+      .tool-button span {
+        display: none;
+      }
+
+      .panel-footer {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .keyboard-hint {
+        display: none;
+      }
+
+      .stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <path d="M3 9h18M3 14h18M9 4v16M15 4v16"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>Markdown 与 Excel 混乱表格清洗对齐器</h1>
+          <p>markdown-table-sanitizer / local data workbench</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="offline-badge">
+          <span class="offline-dot" aria-hidden="true"></span>
+          本地离线 · 零上传
+        </div>
+        <button class="icon-button" id="themeToggle" type="button" aria-label="切换暗色模式" aria-pressed="false" title="切换浅色 / 暗色模式">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"></path>
+          </svg>
+          <span class="theme-label" id="themeLabel">暗色模式</span>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section class="control-panel" aria-label="转换设置">
+        <div class="control-layout">
+          <div class="control-left">
+            <div class="field">
+              <label for="inputFormat">输入格式</label>
+              <div class="select-wrap">
+                <select id="inputFormat">
+                  <option value="auto">自动识别</option>
+                  <option value="markdown">Markdown 表格</option>
+                  <option value="tsv">TSV / Excel 粘贴</option>
+                  <option value="csv">CSV</option>
+                  <option value="json">JSON 数组</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="outputFormat">输出格式</label>
+              <div class="select-wrap">
+                <select id="outputFormat">
+                  <option value="markdown">Markdown（等宽对齐）</option>
+                  <option value="csv">CSV（标准转义）</option>
+                  <option value="json">JSON（标准数组）</option>
+                  <option value="tsv">TSV / Excel</option>
+                </select>
+              </div>
+            </div>
+            <div class="options" aria-label="清洗选项">
+              <label class="check-option">
+                <input id="trimCells" type="checkbox" checked>
+                修剪单元格
+              </label>
+              <label class="check-option">
+                <input id="removeEmpty" type="checkbox" checked>
+                移除空行
+              </label>
+              <label class="check-option">
+                <input id="dedupeRows" type="checkbox" checked>
+                重复行去重
+              </label>
+              <label class="check-option">
+                <input id="firstRowHeader" type="checkbox" checked>
+                首行作为表头
+              </label>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="button button-primary" id="transformButton" type="button" aria-keyshortcuts="Control+Enter Meta+Enter" title="快捷键：Ctrl / ⌘ + Enter">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m5 3 14 9-14 9V3Z"></path>
+              </svg>
+              清洗并转换
+            </button>
+            <button class="button" id="sampleButton" type="button" aria-keyshortcuts="Control+Shift+L Meta+Shift+L" title="载入示例（Ctrl / ⌘ + Shift + L）">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"></path>
+                <path d="M14 2v6h6M8 13h8M8 17h5"></path>
+              </svg>
+              载入真实感示例数据
+            </button>
+            <button class="button" id="clearButton" type="button" aria-keyshortcuts="Control+Shift+X Meta+Shift+X" title="清空（Ctrl / ⌘ + Shift + X）">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"></path>
+              </svg>
+              清空
+            </button>
+          </div>
+        </div>
+        <div class="notice" id="notice" role="status" aria-live="polite" hidden>
+          <span id="noticeText"></span>
+        </div>
+      </section>
+
+      <section class="workspace" aria-label="表格转换工作区">
+        <article class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="panel-index">01</span>
+              <h2>原始数据</h2>
+            </div>
+            <span class="work-state" id="workState">等待输入</span>
+          </div>
+          <label for="inputEditor" hidden>粘贴原始表格数据</label>
+          <textarea class="editor" id="inputEditor" wrap="off" spellcheck="false" placeholder="在此粘贴混乱的 Markdown、TSV、CSV、JSON，或直接粘贴 Excel 单元格…
+
+自动识别 Markdown 分隔行、CSV 引号字段和 JSON 对象数组。
+不同行列数不一致时会自动补齐空单元格。"></textarea>
+          <div class="panel-footer">
+            <span id="inputMeta">0 字符 · 0 行</span>
+            <span class="keyboard-hint"><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd> 执行 · <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd> 下载</span>
+          </div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="panel-index">02</span>
+              <h2>清洗结果</h2>
+            </div>
+            <div class="panel-tools">
+              <button class="tool-button" id="reuseButton" type="button" disabled aria-keyshortcuts="Control+Shift+R Meta+Shift+R" title="将结果移回输入区继续处理（Ctrl / ⌘ + Shift + R）">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 7h-9a4 4 0 0 0-4 4v1M17 4l3 3-3 3M4 17h9a4 4 0 0 0 4-4v-1M7 20l-3-3 3-3"></path>
+                </svg>
+                <span>移回输入</span>
+              </button>
+              <button class="tool-button" id="copyButton" type="button" disabled aria-keyshortcuts="Control+Shift+C Meta+Shift+C" title="复制结果（Ctrl / ⌘ + Shift + C）">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>复制结果</span>
+              </button>
+              <button class="tool-button" id="downloadButton" type="button" disabled aria-keyshortcuts="Control+S Meta+S" title="下载结果（Ctrl / ⌘ + S）">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12M7 10l5 5 5-5M5 21h14a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2"></path>
+                </svg>
+                <span>下载</span>
+              </button>
+            </div>
+          </div>
+          <label for="outputEditor" hidden>清洗转换结果</label>
+          <textarea class="editor" id="outputEditor" wrap="off" spellcheck="false" readonly placeholder="清洗结果将在这里显示…"></textarea>
+          <div class="panel-footer">
+            <span id="outputMeta">尚未生成结果</span>
+            <span id="outputEncoding">UTF-8</span>
+          </div>
+        </article>
+      </section>
+
+      <section class="stats-panel" aria-label="处理统计摘要">
+        <div class="stats-heading">
+          <h2>处理统计摘要</h2>
+          <p>每次转换后实时统计行、列、清洗数量与性能。</p>
+        </div>
+        <div class="stats-grid">
+          <div class="stat">
+            <span class="stat-label">解析格式</span>
+            <span class="stat-value" id="statSourceFormat">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">输出格式</span>
+            <span class="stat-value" id="statOutputFormat">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">数据行数</span>
+            <span class="stat-value accent" id="statDataRows">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">列数</span>
+            <span class="stat-value accent" id="statColumns">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">单元格总数</span>
+            <span class="stat-value" id="statTotalCells">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">空单元格</span>
+            <span class="stat-value" id="statEmptyCells">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">移除空行</span>
+            <span class="stat-value warn" id="statRemovedEmpty">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">去重行数</span>
+            <span class="stat-value warn" id="statRemovedDup">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">输入字符</span>
+            <span class="stat-value" id="statInputChars">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">输出字符</span>
+            <span class="stat-value" id="statOutputChars">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">处理耗时</span>
+            <span class="stat-value" id="statElapsed">—</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel preview-panel" aria-label="结构化数据预览">
+        <div class="panel-header preview-header">
+          <div class="preview-heading">
+            <h2>结构化数据预览</h2>
+            <p id="previewSummary">转换后显示清洗后的行列数据</p>
+          </div>
+          <span class="preview-badge" id="previewBadge">LOCAL PREVIEW</span>
+        </div>
+        <div class="preview-scroll" id="previewContainer">
+          <div class="preview-empty">
+            <div class="preview-empty-inner">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                <path d="M3 9h18M3 14h18M9 4v16M15 4v16"></path>
+              </svg>
+              <span>暂无数据。粘贴表格后点击「清洗并转换」。</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="page-footer">
+      Built by Lobster AGI Lab (<a href="https://myagilab.com" target="_blank" rel="noopener noreferrer">https://myagilab.com</a>) · Cleanroom Open-Source Utility
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const $ = (id) => document.getElementById(id);
+
+      const inputEditor = $("inputEditor");
+      const outputEditor = $("outputEditor");
+      const inputFormat = $("inputFormat");
+      const outputFormat = $("outputFormat");
+      const trimCells = $("trimCells");
+      const removeEmpty = $("removeEmpty");
+      const dedupeRows = $("dedupeRows");
+      const firstRowHeader = $("firstRowHeader");
+      const copyButton = $("copyButton");
+      const downloadButton = $("downloadButton");
+      const reuseButton = $("reuseButton");
+      const notice = $("notice");
+      const noticeText = $("noticeText");
+      const workState = $("workState");
+      const previewContainer = $("previewContainer");
+      const previewSummary = $("previewSummary");
+      const previewBadge = $("previewBadge");
+      const toast = $("toast");
+
+      const formatNames = {
+        markdown: "Markdown",
+        tsv: "TSV / Excel",
+        csv: "CSV",
+        json: "JSON"
+      };
+
+      let currentRows = [];
+      let currentHasHeader = true;
+      let currentOutputFormat = "markdown";
+      let toastTimer = null;
+
+      const sampleData = `| 姓名 | 部门 | 入职日期 | 月薪（元） | 状态
+| --- | :--- | --- | ---: | --- |
+| 陈晨 | 产品研发 | 2026-01-12 | 18,500 | 在职 |
+| 林悦 | 财务管理 |2025-11-03| 21,200 | 在职 |
+|      |       |            |         |      |
+| 陈晨 | 产品研发 | 2026-01-12 | 18,500 | 在职 |
+| 周航 | 客户成功 | 2026-02-18 | 15,800 | 试用 |
+| 赵宁 | 产品研发 | 2024-08-26 | 26,000 | 在职 |`;
+
+      function setWorkState(type, text) {
+        workState.className = "work-state" + (type ? " " + type : "");
+        workState.textContent = text;
+      }
+
+      function showNotice(message, type = "info") {
+        notice.className = "notice " + type;
+        noticeText.textContent = message;
+        notice.hidden = false;
+      }
+
+      function hideNotice() {
+        notice.hidden = true;
+        noticeText.textContent = "";
+      }
+
+      function showToast(message) {
+        clearTimeout(toastTimer);
+        toast.textContent = message;
+        toast.classList.add("show");
+        toastTimer = setTimeout(() => toast.classList.remove("show"), 2400);
+      }
+
+      function updateInputMeta() {
+        const value = inputEditor.value;
+        const lines = value ? value.replace(/\r\n?/g, "\n").split("\n").length : 0;
+        $("inputMeta").textContent = `${value.length.toLocaleString("zh-CN")} 字符 · ${lines.toLocaleString("zh-CN")} 行`;
+      }
+
+      function maxRowWidth(rows) {
+        let max = 0;
+        for (const row of rows) {
+          if (row.length > max) max = row.length;
+        }
+        return max;
+      }
+
+      function detectFormat(text) {
+        const trimmed = text.trim();
+        if (!trimmed) {
+          throw new Error("输入为空。请先粘贴表格数据，或点击「载入真实感示例数据」。");
+        }
+
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+          return "json";
+        }
+
+        const lines = trimmed.replace(/\r\n?/g, "\n").split("\n");
+        const pipeLines = lines.filter((line) => line.includes("|"));
+        const hasMarkdownSeparator = pipeLines.some(isMarkdownSeparator);
+
+        if (hasMarkdownSeparator || (pipeLines.length >= 2 && !text.includes("\t"))) {
+          return "markdown";
+        }
+        if (text.includes("\t")) {
+          return "tsv";
+        }
+        if (pipeLines.length > 0) {
+          return "markdown";
+        }
+        if (trimmed.includes(",")) {
+          return "csv";
+        }
+        return "tsv";
+      }
+
+      function endsWithUnescapedPipe(text) {
+        if (!text.endsWith("|")) return false;
+        let slashes = 0;
+        for (let i = text.length - 2; i >= 0 && text[i] === "\\"; i--) {
+          slashes++;
+        }
+        return slashes % 2 === 0;
+      }
+
+      function splitMarkdownRow(line) {
+        let text = line.trim();
+        if (!text) return [];
+
+        if (text.startsWith("|")) {
+          text = text.slice(1);
+        }
+        if (endsWithUnescapedPipe(text)) {
+          text = text.slice(0, -1);
+        }
+
+        const cells = [];
+        let cell = "";
+
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i];
+          if (char === "\\" && text[i + 1] === "|") {
+            cell += "|";
+            i++;
+          } else if (char === "|") {
+            cells.push(cell);
+            cell = "";
+          } else {
+            cell += char;
+          }
+        }
+        cells.push(cell);
+        return cells;
+      }
+
+      function isMarkdownSeparator(line) {
+        if (!line.includes("|") && !line.includes("-")) return false;
+        const cells = splitMarkdownRow(line);
+        return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()));
+      }
+
+      function parseMarkdown(text) {
+        const rows = [];
+        const lines = text.replace(/\r\n?/g, "\n").split("\n");
+
+        for (const line of lines) {
+          if (!line.trim() || !line.includes("|")) continue;
+          if (isMarkdownSeparator(line)) continue;
+          rows.push(splitMarkdownRow(line));
+        }
+
+        if (!rows.length) {
+          throw new Error("未识别到有效的 Markdown 表格行。请确认单元格使用竖线 | 分隔。");
+        }
+        return rows;
+      }
+
+      function parseDelimited(text, delimiter, label) {
+        if (!text.includes('"')) {
+          const rows = [];
+          const normalized = text.replace(/\r\n?/g, "\n");
+          const lines = normalized.split("\n");
+          if (lines.length && lines[lines.length - 1] === "") lines.pop();
+          for (const line of lines) {
+            rows.push(line.split(delimiter));
+          }
+          if (!rows.length) {
+            throw new Error(`未识别到有效的 ${label} 数据。`);
+          }
+          return rows;
+        }
+
+        const rows = [];
+        let row = [];
+        let field = "";
+        let inQuotes = false;
+        let lineNumber = 1;
+
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i];
+
+          if (inQuotes) {
+            if (char === '"') {
+              if (text[i + 1] === '"') {
+                field += '"';
+                i++;
+              } else {
+                inQuotes = false;
+              }
+            } else if (char === "\r") {
+              if (text[i + 1] === "\n") i++;
+              field += "\n";
+              lineNumber++;
+            } else {
+              field += char;
+              if (char === "\n") lineNumber++;
+            }
+            continue;
+          }
+
+          if (char === '"' && field.length === 0) {
+            inQuotes = true;
+          } else if (char === delimiter) {
+            row.push(field);
+            field = "";
+          } else if (char === "\n" || char === "\r") {
+            if (char === "\r" && text[i + 1] === "\n") i++;
+            row.push(field);
+            rows.push(row);
+            row = [];
+            field = "";
+            lineNumber++;
+          } else {
+            field += char;
+          }
+        }
+
+        if (inQuotes) {
+          throw new Error(`${label} 第 ${lineNumber} 行附近存在未闭合的英文双引号。请检查引号字段，字段内双引号应写成两个双引号。`);
+        }
+
+        if (field.length > 0 || row.length > 0) {
+          row.push(field);
+          rows.push(row);
+        }
+
+        if (!rows.length) {
+          throw new Error(`未识别到有效的 ${label} 数据。`);
+        }
+        return rows;
+      }
+
+      function jsonCell(value) {
+        if (value === null || value === undefined) return "";
+        if (typeof value === "string") return value;
+        if (typeof value === "number" || typeof value === "boolean") return String(value);
+        return JSON.stringify(value);
+      }
+
+      function parseJSONInput(text) {
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch (error) {
+          throw new Error(`JSON 解析失败：${error.message}。请检查逗号、引号及括号是否完整。`);
+        }
+
+        if (!Array.isArray(data)) {
+          throw new Error("JSON 顶层必须是数组。支持对象数组、二维数组或单值数组。");
+        }
+        if (!data.length) {
+          throw new Error("JSON 数组为空，没有可转换的数据。");
+        }
+
+        const objectRows = data.every((item) => item !== null && typeof item === "object" && !Array.isArray(item));
+        const arrayRows = data.every((item) => Array.isArray(item));
+
+        if (objectRows) {
+          const headers = [];
+          const seen = new Set();
+
+          for (const item of data) {
+            for (const key of Object.keys(item)) {
+              if (!seen.has(key)) {
+                seen.add(key);
+                headers.push(key);
+              }
+            }
+          }
+
+          if (!headers.length) {
+            throw new Error("JSON 对象中没有可用字段。");
+          }
+
+          return [
+            headers,
+            ...data.map((item) => headers.map((key) => jsonCell(item[key])))
+          ];
+        }
+
+        if (arrayRows) {
+          return data.map((row) => row.map(jsonCell));
+        }
+
+        const scalarRows = data.every((item) => item === null || typeof item !== "object");
+        if (scalarRows) {
+          return data.map((item) => [jsonCell(item)]);
+        }
+
+        throw new Error("JSON 数组中的项目类型不一致。请统一使用对象、数组或单值，不要混用。");
+      }
+
+      function cleanRows(rawRows, options) {
+        let rows = rawRows.map((row) => row.map((cell) => String(cell ?? "")));
+        let removedEmptyCount = 0;
+        let removedDuplicateCount = 0;
+
+        if (options.trim) {
+          rows = rows.map((row) => row.map((cell) => cell.trim()));
+        }
+
+        if (options.removeEmpty) {
+          const before = rows.length;
+          rows = rows.filter((row) => row.some((cell) => cell.trim() !== ""));
+          removedEmptyCount = before - rows.length;
+        }
+
+        if (!rows.length) {
+          throw new Error("清洗后没有剩余数据。请检查输入，或取消「移除空行」后重试。");
+        }
+
+        const columns = maxRowWidth(rows);
+        rows = rows.map((row) => {
+          const normalized = row.slice();
+          while (normalized.length < columns) normalized.push("");
+          return normalized;
+        });
+
+        if (options.dedupe) {
+          const seen = new Set();
+          const headerRows = options.header && rows.length ? [rows[0]] : [];
+          const dataRows = options.header ? rows.slice(1) : rows;
+          const uniqueRows = [];
+
+          for (const row of dataRows) {
+            const key = JSON.stringify(row);
+            if (!seen.has(key)) {
+              seen.add(key);
+              uniqueRows.push(row);
+            } else {
+              removedDuplicateCount++;
+            }
+          }
+          rows = headerRows.concat(uniqueRows);
+        }
+
+        return {
+          rows,
+          columns,
+          removedEmptyCount,
+          removedDuplicateCount
+        };
+      }
+
+      function markdownCell(value) {
+        return String(value)
+          .replace(/\r\n?/g, "\n")
+          .replace(/\t/g, "    ")
+          .replace(/\n/g, "<br>")
+          .replace(/\|/g, "\\|");
+      }
+
+      function isWideCodePoint(code) {
+        return (
+          code >= 0x1100 &&
+          (
+            code <= 0x115f ||
+            code === 0x2329 ||
+            code === 0x232a ||
+            (code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f) ||
+            (code >= 0xac00 && code <= 0xd7a3) ||
+            (code >= 0xf900 && code <= 0xfaff) ||
+            (code >= 0xfe10 && code <= 0xfe19) ||
+            (code >= 0xfe30 && code <= 0xfe6f) ||
+            (code >= 0xff00 && code <= 0xff60) ||
+            (code >= 0xffe0 && code <= 0xffe6) ||
+            (code >= 0x1f300 && code <= 0x1faff) ||
+            (code >= 0x20000 && code <= 0x3fffd)
+          )
+        );
+      }
+
+      function displayWidth(value) {
+        let width = 0;
+        for (const char of String(value)) {
+          const code = char.codePointAt(0);
+          if (
+            (code >= 0x0300 && code <= 0x036f) ||
+            (code >= 0x1ab0 && code <= 0x1aff) ||
+            (code >= 0x1dc0 && code <= 0x1dff) ||
+            (code >= 0x20d0 && code <= 0x20ff) ||
+            (code >= 0xfe20 && code <= 0xfe2f) ||
+            code === 0x200d
+          ) {
+            continue;
+          }
+          width += isWideCodePoint(code) ? 2 : 1;
+        }
+        return width;
+      }
+
+      function padDisplay(value, width) {
+        return value + " ".repeat(Math.max(0, width - displayWidth(value)));
+      }
+
+      function toMarkdown(rows, hasHeader) {
+        const columns = maxRowWidth(rows);
+        const sourceHeader = hasHeader ? rows[0] : Array.from({ length: columns }, (_, index) => `列 ${index + 1}`);
+        const body = hasHeader ? rows.slice(1) : rows;
+        const header = sourceHeader.map(markdownCell);
+        const formattedBody = body.map((row) => row.map(markdownCell));
+        const widths = Array.from({ length: columns }, (_, index) => {
+          let width = Math.max(3, displayWidth(header[index] || ""));
+          for (const row of formattedBody) {
+            width = Math.max(width, displayWidth(row[index] || ""));
+          }
+          return width;
+        });
+
+        const makeRow = (row) => "| " + widths.map((width, index) => padDisplay(row[index] || "", width)).join(" | ") + " |";
+        const separator = "| " + widths.map((width) => "-".repeat(width)).join(" | ") + " |";
+
+        return [makeRow(header), separator, ...formattedBody.map(makeRow)].join("\n");
+      }
+
+      function delimitedCell(value, delimiter) {
+        const text = String(value ?? "");
+        if (text.includes('"') || text.includes("\n") || text.includes("\r") || text.includes(delimiter)) {
+          return '"' + text.replace(/"/g, '""') + '"';
+        }
+        return text;
+      }
+
+      function toDelimited(rows, delimiter) {
+        return rows.map((row) => row.map((cell) => delimitedCell(cell, delimiter)).join(delimiter)).join("\r\n");
+      }
+
+      function uniqueHeaders(headerRow) {
+        const used = new Map();
+        return headerRow.map((cell) => {
+          const base = cell.trim() || `列_${used.size + 1}`;
+          const count = (used.get(base) || 0) + 1;
+          used.set(base, count);
+          return count === 1 ? base : `${base}_${count}`;
+        });
+      }
+
+      function toJSON(rows, hasHeader) {
+        if (!hasHeader) {
+          return JSON.stringify(rows, null, 2);
+        }
+
+        const headers = uniqueHeaders(rows[0]);
+        const objects = rows.slice(1).map((row) => {
+          const object = Object.create(null);
+          headers.forEach((header, index) => {
+            object[header] = row[index] ?? "";
+          });
+          return object;
+        });
+        return JSON.stringify(objects, null, 2);
+      }
+
+      function serialize(rows, format, hasHeader) {
+        switch (format) {
+          case "markdown":
+            return toMarkdown(rows, hasHeader);
+          case "csv":
+            return toDelimited(rows, ",");
+          case "tsv":
+            return toDelimited(rows, "\t");
+          case "json":
+            return toJSON(rows, hasHeader);
+          default:
+            throw new Error("未知输出格式。");
+        }
+      }
+
+      function resetStats() {
+        const ids = [
+          "statSourceFormat",
+          "statOutputFormat",
+          "statDataRows",
+          "statColumns",
+          "statTotalCells",
+          "statEmptyCells",
+          "statRemovedEmpty",
+          "statRemovedDup",
+          "statInputChars",
+          "statOutputChars",
+          "statElapsed"
+        ];
+        for (const id of ids) $(id).textContent = "—";
+      }
+
+      function resetResult() {
+        currentRows = [];
+        outputEditor.value = "";
+        copyButton.disabled = true;
+        downloadButton.disabled = true;
+        reuseButton.disabled = true;
+        $("outputMeta").textContent = "尚未生成结果";
+        previewSummary.textContent = "转换后显示清洗后的行列数据";
+        previewBadge.textContent = "LOCAL PREVIEW";
+        previewContainer.innerHTML = `
+          <div class="preview-empty">
+            <div class="preview-empty-inner">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                <path d="M3 9h18M3 14h18M9 4v16M15 4v16"></path>
+              </svg>
+              <span>暂无数据。粘贴表格后点击「清洗并转换」。</span>
+            </div>
+          </div>`;
+        resetStats();
+      }
+
+      function appendCell(parent, tagName, value, className, title) {
+        const cell = document.createElement(tagName);
+        cell.textContent = value;
+        if (className) cell.className = className;
+        if (title !== undefined && title !== value) cell.title = title;
+        parent.appendChild(cell);
+        return cell;
+      }
+
+      function renderPreview(rows, hasHeader) {
+        const previewRowLimit = 200;
+        const previewColumnLimit = 60;
+        const columns = maxRowWidth(rows);
+        const headerValues = hasHeader
+          ? rows[0]
+          : Array.from({ length: columns }, (_, index) => `列 ${index + 1}`);
+        const dataRows = hasHeader ? rows.slice(1) : rows;
+        const visibleRows = dataRows.slice(0, previewRowLimit);
+        const shownColumns = Math.min(columns, previewColumnLimit);
+
+        previewContainer.textContent = "";
+        const table = document.createElement("table");
+        const thead = document.createElement("thead");
+        const headerRow = document.createElement("tr");
+        appendCell(headerRow, "th", "#", "row-number");
+
+        for (let index = 0; index < shownColumns; index++) {
+          appendCell(headerRow, "th", headerValues[index] ?? `列 ${index + 1}`);
+        }
+        if (columns > shownColumns) {
+          appendCell(headerRow, "th", `+${columns - shownColumns} 列…`);
+        }
+        thead.appendChild(headerRow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        visibleRows.forEach((row, rowIndex) => {
+          const tr = document.createElement("tr");
+          appendCell(tr, "td", String(rowIndex + 1), "row-number");
+
+          for (let columnIndex = 0; columnIndex < shownColumns; columnIndex++) {
+            const value = row[columnIndex] ?? "";
+            const full = String(value);
+            const truncated = full.length > 500 ? full.slice(0, 500) + " …" : full;
+            appendCell(
+              tr,
+              "td",
+              truncated,
+              value === "" ? "empty-cell" : "",
+              full.length > 500 ? full : undefined
+            );
+          }
+          if (columns > shownColumns) {
+            appendCell(tr, "td", "…");
+          }
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        previewContainer.appendChild(table);
+
+        let summary = `${dataRows.length.toLocaleString("zh-CN")} 行数据 · ${columns.toLocaleString("zh-CN")} 列`;
+        if (dataRows.length > previewRowLimit) summary += ` · 预览前 ${previewRowLimit} 行`;
+        if (columns > previewColumnLimit) summary += ` · 预览前 ${previewColumnLimit} 列`;
+        previewSummary.textContent = summary;
+        previewBadge.textContent = `${dataRows.length} × ${columns}`;
+      }
+
+      function renderStats(stats) {
+        $("statSourceFormat").textContent = stats.sourceFormat;
+        $("statOutputFormat").textContent = stats.outputFormat;
+        $("statDataRows").textContent = stats.dataRows.toLocaleString("zh-CN");
+        $("statColumns").textContent = stats.columns.toLocaleString("zh-CN");
+        $("statTotalCells").textContent = stats.totalCells.toLocaleString("zh-CN");
+        $("statEmptyCells").textContent = stats.emptyCells.toLocaleString("zh-CN");
+        $("statRemovedEmpty").textContent = stats.removedEmpty.toLocaleString("zh-CN");
+        $("statRemovedDup").textContent = stats.removedDuplicate.toLocaleString("zh-CN");
+        $("statInputChars").textContent = stats.inputChars.toLocaleString("zh-CN");
+        $("statOutputChars").textContent = stats.outputChars.toLocaleString("zh-CN");
+        $("statElapsed").textContent = stats.elapsed;
+      }
+
+      function transform() {
+        hideNotice();
+
+        const now = () => (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        const start = now();
+
+        try {
+          const text = inputEditor.value;
+          if (!text.trim()) {
+            throw new Error("输入为空。请先粘贴表格数据，或点击「载入真实感示例数据」。");
+          }
+
+          const source = inputFormat.value === "auto" ? detectFormat(text) : inputFormat.value;
+          let rawRows;
+
+          switch (source) {
+            case "markdown":
+              rawRows = parseMarkdown(text);
+              break;
+            case "tsv":
+              rawRows = parseDelimited(text, "\t", "TSV / Excel");
+              break;
+            case "csv":
+              rawRows = parseDelimited(text, ",", "CSV");
+              break;
+            case "json":
+              rawRows = parseJSONInput(text);
+              break;
+            default:
+              throw new Error("无法识别输入格式，请手动选择输入格式。");
+          }
+
+          const options = {
+            trim: trimCells.checked,
+            removeEmpty: removeEmpty.checked,
+            dedupe: dedupeRows.checked,
+            header: firstRowHeader.checked
+          };
+          const cleaned = cleanRows(rawRows, options);
+          const destination = outputFormat.value;
+          const result = serialize(cleaned.rows, destination, options.header);
+          const elapsedMs = now() - start;
+          const elapsedLabel = elapsedMs < 1000 ? `${Math.round(elapsedMs)} ms` : `${(elapsedMs / 1000).toFixed(2)} s`;
+          const dataCount = options.header ? Math.max(0, cleaned.rows.length - 1) : cleaned.rows.length;
+
+          let emptyCellCount = 0;
+          for (const row of cleaned.rows) {
+            for (const cell of row) {
+              if (String(cell).trim() === "") emptyCellCount++;
+            }
+          }
+
+          currentRows = cleaned.rows;
+          currentHasHeader = options.header;
+          currentOutputFormat = destination;
+          outputEditor.value = result;
+
+          copyButton.disabled = false;
+          downloadButton.disabled = false;
+          reuseButton.disabled = false;
+
+          $("outputMeta").textContent = `${formatNames[destination]} · ${result.length.toLocaleString("zh-CN")} 字符 · ${dataCount.toLocaleString("zh-CN")} 行数据`;
+          renderPreview(currentRows, currentHasHeader);
+          renderStats({
+            sourceFormat: formatNames[source],
+            outputFormat: formatNames[destination],
+            dataRows: dataCount,
+            columns: cleaned.columns,
+            totalCells: cleaned.rows.length * cleaned.columns,
+            emptyCells: emptyCellCount,
+            removedEmpty: cleaned.removedEmptyCount,
+            removedDuplicate: cleaned.removedDuplicateCount,
+            inputChars: text.length,
+            outputChars: result.length,
+            elapsed: elapsedLabel
+          });
+          setWorkState("success", "转换完成");
+
+          const cleaningDetails = [];
+          if (options.removeEmpty) cleaningDetails.push(`移除空行 ${cleaned.removedEmptyCount} 行`);
+          if (options.dedupe) cleaningDetails.push(`去重 ${cleaned.removedDuplicateCount} 行`);
+
+          showNotice(
+            `已按 ${formatNames[source]} 解析并输出 ${formatNames[destination]}，共 ${dataCount.toLocaleString("zh-CN")} 行数据、${cleaned.columns} 列。${cleaningDetails.length ? cleaningDetails.join("，") + "。" : ""}耗时 ${elapsedLabel}。`,
+            "success"
+          );
+        } catch (error) {
+          resetResult();
+          $("outputMeta").textContent = "转换失败";
+          setWorkState("error", "需要修正");
+          showNotice(error instanceof Error ? error.message : "处理失败，请检查输入数据。", "error");
+        }
+      }
+
+      async function copyResult() {
+        const text = outputEditor.value;
+        if (!text) return;
+
+        const fallbackCopy = () => {
+          outputEditor.focus();
+          outputEditor.select();
+          outputEditor.setSelectionRange(0, text.length);
+          const copied = document.execCommand("copy");
+          outputEditor.setSelectionRange(0, 0);
+          if (!copied) throw new Error("copy failed");
+        };
+
+        try {
+          if (navigator.clipboard && window.isSecureContext) {
+            try {
+              await navigator.clipboard.writeText(text);
+            } catch (_) {
+              fallbackCopy();
+            }
+          } else {
+            fallbackCopy();
+          }
+          showToast("结果已复制到剪贴板");
+        } catch (_) {
+          showNotice("浏览器未允许自动复制。结果文本已就绪，请在结果区全选后手动复制。", "error");
+          outputEditor.focus();
+          outputEditor.select();
+        }
+      }
+
+      function downloadResult() {
+        const text = outputEditor.value;
+        if (!text) return;
+
+        const format = currentOutputFormat;
+        const extensions = { markdown: "md", csv: "csv", json: "json", tsv: "tsv" };
+        const mimeTypes = {
+          markdown: "text/markdown;charset=utf-8",
+          csv: "text/csv;charset=utf-8",
+          json: "application/json;charset=utf-8",
+          tsv: "text/tab-separated-values;charset=utf-8"
+        };
+        const now = new Date();
+        const stamp = [
+          now.getFullYear(),
+          String(now.getMonth() + 1).padStart(2, "0"),
+          String(now.getDate()).padStart(2, "0"),
+          "-",
+          String(now.getHours()).padStart(2, "0"),
+          String(now.getMinutes()).padStart(2, "0"),
+          String(now.getSeconds()).padStart(2, "0")
+        ].join("");
+        const prefix = format === "csv" || format === "tsv" ? "\ufeff" : "";
+        const blob = new Blob([prefix + text], { type: mimeTypes[format] });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `markdown-table-sanitizer-${stamp}.${extensions[format]}`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast("结果文件已生成，下载已开始");
+      }
+
+      function reuseResult() {
+        if (!outputEditor.value) return;
+        inputEditor.value = outputEditor.value;
+        inputFormat.value = currentOutputFormat;
+        updateInputMeta();
+        setWorkState("", "结果已移回输入区");
+        showNotice(`结果已移回输入区，输入格式已切换为 ${formatNames[currentOutputFormat]}，可继续清洗或转换。`, "info");
+        inputEditor.focus();
+      }
+
+      function clearAll() {
+        inputEditor.value = "";
+        resetResult();
+        hideNotice();
+        updateInputMeta();
+        setWorkState("", "等待输入");
+        inputEditor.focus();
+      }
+
+      function loadSample() {
+        inputEditor.value = sampleData;
+        inputFormat.value = "auto";
+        outputFormat.value = "markdown";
+        trimCells.checked = true;
+        removeEmpty.checked = true;
+        dedupeRows.checked = true;
+        firstRowHeader.checked = true;
+        updateInputMeta();
+        transform();
+      }
+
+      function updateThemeButton() {
+        const dark = document.documentElement.dataset.theme === "dark";
+        $("themeToggle").setAttribute("aria-pressed", String(dark));
+        $("themeToggle").setAttribute("aria-label", dark ? "切换浅色模式" : "切换暗色模式");
+        $("themeLabel").textContent = dark ? "浅色模式" : "暗色模式";
+      }
+
+      $("themeToggle").addEventListener("click", () => {
+        const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+        document.documentElement.dataset.theme = next;
+        try {
+          localStorage.setItem("markdown-table-sanitizer-theme", next);
+        } catch (_) {}
+        updateThemeButton();
+      });
+
+      $("transformButton").addEventListener("click", transform);
+      $("sampleButton").addEventListener("click", loadSample);
+      $("clearButton").addEventListener("click", clearAll);
+      copyButton.addEventListener("click", copyResult);
+      downloadButton.addEventListener("click", downloadResult);
+      reuseButton.addEventListener("click", reuseResult);
+
+      inputEditor.addEventListener("input", () => {
+        updateInputMeta();
+        if (currentRows.length) setWorkState("", "输入已修改");
+        else setWorkState("", "等待转换");
+      });
+
+      document.addEventListener("keydown", (event) => {
+        const mod = event.ctrlKey || event.metaKey;
+        if (!mod) return;
+
+        const key = event.key.toLowerCase();
+
+        if (key === "enter") {
+          event.preventDefault();
+          transform();
+          return;
+        }
+
+        if (event.shiftKey) {
+          if (key === "c") {
+            event.preventDefault();
+            copyResult();
+          } else if (key === "s") {
+            event.preventDefault();
+            downloadResult();
+          } else if (key === "r") {
+            event.preventDefault();
+            reuseResult();
+          } else if (key === "l") {
+            event.preventDefault();
+            loadSample();
+          } else if (key === "x") {
+            event.preventDefault();
+            clearAll();
+          }
+          return;
+        }
+
+        if (key === "s") {
+          event.preventDefault();
+          downloadResult();
+        }
+      });
+
+      updateInputMeta();
+      updateThemeButton();
+      resetStats();
+    })();
+  </script>
+</body>
+</html>
